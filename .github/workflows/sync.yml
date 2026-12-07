@@ -1,8 +1,8 @@
 name: Sync from bellows
 
 # Publishes the bellows-ai marketplace from the newest stable vX.Y.Z tag of public Bellows-AI/bellows.
-# This repository pulls; bellows holds no credential for it. Only plugins/ and .claude-plugin/ are
-# generated (by bellows' scripts/plugin-dist.sh at that tag); this workflow and the README are not.
+# This repository pulls; bellows holds no credential for it. README.md, plugins/ and .claude-plugin/
+# are generated (by bellows' scripts/plugin-dist.sh at that tag); only this workflow is not.
 
 on:
     schedule:
@@ -50,9 +50,9 @@ jobs:
                   fi
                   SHA=$(git -C "$RUNNER_TEMP/src" rev-parse HEAD)
                   sh "$RUNNER_TEMP/src/scripts/plugin-dist.sh" "$RUNNER_TEMP/dist" "${TAG#v}"
-                  rm -rf plugins .claude-plugin
-                  cp -R "$RUNNER_TEMP/dist/plugins" "$RUNNER_TEMP/dist/.claude-plugin" .
-                  git add -A plugins .claude-plugin
+                  rm -rf README.md plugins .claude-plugin
+                  cp -R "$RUNNER_TEMP/dist/README.md" "$RUNNER_TEMP/dist/plugins" "$RUNNER_TEMP/dist/.claude-plugin" .
+                  git add -A README.md plugins .claude-plugin
                   git -c user.name='github-actions[bot]' \
                       -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
                       commit --quiet -m "$TAG from Bellows-AI/bellows@$SHA"
