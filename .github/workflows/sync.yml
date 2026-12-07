@@ -1,0 +1,60 @@
+name: Sync from bellows
+
+# Publishes the bellows-ai marketplace from the newest stable vX.Y.Z tag of public Bellows-AI/bellows.
+# This repository pulls; bellows holds no credential for it. Only plugins/ and .claude-plugin/ are
+# generated (by bellows' scripts/plugin-dist.sh at that tag); this workflow and the README are not.
+
+on:
+    schedule:
+        - cron: '17 * * * *'
+    workflow_dispatch:
+
+permissions:
+    contents: write
+
+concurrency:
+    group: sync
+    cancel-in-progress: false
+
+jobs:
+    sync:
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
+
+            # An empty or failed listing is inconclusive: the job fails, it never publishes or removes.
+            - name: pick the newest stable tag
+              id: tag
+              run: |
+                  TAG=$(git ls-remote --tags --refs https://github.com/Bellows-AI/bellows 'v*' \
+                      | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+                  [ -n "$TAG" ] || { echo "::error::no stable tag read from Bellows-AI/bellows"; exit 1; }
+                  printf 'tag=%s\n' "$TAG" >>"$GITHUB_OUTPUT"
+                  if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+                      echo "$TAG already published"
+                      printf 'done=true\n' >>"$GITHUB_OUTPUT"
+                  fi
+
+            - name: build and publish
+              if: steps.tag.outputs.done != 'true'
+              env:
+                  TAG: ${{ steps.tag.outputs.tag }}
+              run: |
+                  git clone --quiet --depth 1 --branch "$TAG" https://github.com/Bellows-AI/bellows "$RUNNER_TEMP/src"
+                  if [ ! -f "$RUNNER_TEMP/src/scripts/plugin-dist.sh" ]; then
+                      echo "::notice::$TAG predates scripts/plugin-dist.sh; nothing to publish"
+                      exit 0
+                  fi
+                  SHA=$(git -C "$RUNNER_TEMP/src" rev-parse HEAD)
+                  sh "$RUNNER_TEMP/src/scripts/plugin-dist.sh" "$RUNNER_TEMP/dist" "${TAG#v}"
+                  rm -rf plugins .claude-plugin
+                  cp -R "$RUNNER_TEMP/dist/plugins" "$RUNNER_TEMP/dist/.claude-plugin" .
+                  git add -A plugins .claude-plugin
+                  git -c user.name='github-actions[bot]' \
+                      -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                      commit --quiet -m "$TAG from Bellows-AI/bellows@$SHA"
+                  git tag "$TAG"
+                  git push --atomic origin HEAD:main "refs/tags/$TAG"
